@@ -146,13 +146,8 @@
     mass = hole = 0;
     seq = null;
     if (restoreContent) { restoreContent(); restoreContent = null; }
-    // Clear the swallowed stars and their momentum as well as the cursor itself.
-    P.forEach(p => {
-      p.gone = false; p.x = p.u * W; p.y = p.v * V;
-      p.vx = p.vy = p.h = 0; p.al = p.sb; p.r = p.sr;
-      delete p.pfy;
-    });
-    ctx.clearRect(0, 0, W, V);
+    // Reveal swallowed stars in place; preserve the field's motion and pattern phase.
+    P.forEach(p => { if (p.gone) p.gone = false; });
   };
   const onVisibility = () => { if (document.hidden) onLeave(); };
   const onDown = (e) => {
@@ -232,7 +227,7 @@
       else if (seq.s === 'shrink' && se > 1400) {
         seq = Object.assign(seq, { s: 'boom', t: now });
         P.forEach(p => { const a = Math.random() * Math.PI * 2, v = 3 + Math.pow(Math.random(), 0.6) * 26; p.gone = false; p.x = seq.x; p.y = seq.y; p.vx = Math.cos(a) * v; p.vy = Math.sin(a) * v; p.al = p.sb; p.r = p.sr * 1.4; p.h = 1; });
-        swallowContent(seq.x, seq.y, true); mass = 0; recruit();
+        swallowContent(seq.x, seq.y, true); mass = 0;
       } else if (seq.s === 'boom' && se > 2600) {
         seq = null;
         if (restoreContent) { restoreContent(); restoreContent = null; }
