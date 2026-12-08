@@ -136,8 +136,12 @@
   };
   const recruit = (shift) => { P.forEach(p => { p.join = Math.random() < JOIN; p.dl = Math.random(); }); t0 = performance.now(); if (shift) { accI = (accI + 1) % ACCENTS.length; ACC_T.splice(0, 3, ...ACCENTS[accI]); } };
   const root = self.el.Root || cv.parentElement;
+  // Only a hovering mouse on a fine-pointer device can activate the black hole.
+  const holeInput = window.matchMedia('(hover: hover) and (pointer: fine)');
+  const acceptsHoleInput = (e) => holeInput.matches && e.pointerType === 'mouse';
   let px = -9999, py = -9999, W = 0, V = 0;
   const onMove = (e) => {
+    if (!acceptsHoleInput(e)) { onLeave(); return; }
     if (document.hidden || !document.hasFocus()) return;
     const b = cv.getBoundingClientRect(); px = e.clientX - b.left; py = e.clientY - b.top;
   };
@@ -150,7 +154,9 @@
     P.forEach(p => { if (p.gone) p.gone = false; });
   };
   const onVisibility = () => { if (document.hidden) onLeave(); };
+  const onInputChange = () => { if (!holeInput.matches) onLeave(); };
   const onDown = (e) => {
+    if (!acceptsHoleInput(e)) { onLeave(); return; }
     const b = cv.getBoundingClientRect(), bx = e.clientX - b.left, by = e.clientY - b.top;
     P.forEach(p => { const dx = p.x - bx, dy = p.y - by, d = Math.hypot(dx, dy); if (d < 240 && d > 0) { const f = (240 - d) / 240 * 10; p.vx += dx / d * f; p.vy += dy / d * f; p.h = 1; } });
   };
@@ -158,11 +164,13 @@
   document.documentElement.addEventListener('pointerleave', onLeave);
   window.addEventListener('blur', onLeave);
   document.addEventListener('visibilitychange', onVisibility);
+  holeInput.addEventListener('change', onInputChange);
   self.off = () => {
     root.removeEventListener('pointermove', onMove); root.removeEventListener('pointerleave', onLeave); root.removeEventListener('pointerdown', onDown);
     document.documentElement.removeEventListener('pointerleave', onLeave);
     window.removeEventListener('blur', onLeave);
     document.removeEventListener('visibilitychange', onVisibility);
+    holeInput.removeEventListener('change', onInputChange);
     onLeave();
   };
   const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
