@@ -80,8 +80,10 @@
       sr: 0.5 + Math.pow(Math.random(), 3) * 2.1, sb: 0.35 + Math.random() * 0.65, tw: 0.5 + Math.random() * 2,
       slot: i % 6, sj: Math.random() < 0.7, sc: q < 0.7 ? WHITE : q < 0.9 ? RED : BLUE, acc: q >= 0.7 && q < 0.9, col: [236, 236, 242], join: false, mini: i < 420, dl: Math.random(), h: 0, seed: Math.random() * 1000, placed: false });
   }
-  let step = 0, t0 = performance.now(), zone = 'hero', hole = 0, mass = 0, seq = null, lastIn = 0;
+  let step = 0, t0 = performance.now(), zone = 'hero', hole = 0, mass = 0, seq = null;
   const FULL = 600, SMALL = 120;
+  const GROWTH_RATE = 0.5;
+  let restoreContent = null;
   const easeIn = (t) => t * t * t;
   // the page gets swallowed: content spirals into the hole, then springs back out of the explosion
   const swallowContent = (hx, hy, back) => {
@@ -135,14 +137,39 @@
   const recruit = (shift) => { P.forEach(p => { p.join = Math.random() < JOIN; p.dl = Math.random(); }); t0 = performance.now(); if (shift) { accI = (accI + 1) % ACCENTS.length; ACC_T.splice(0, 3, ...ACCENTS[accI]); } };
   const root = self.el.Root || cv.parentElement;
   let px = -9999, py = -9999, W = 0, V = 0;
-  const onMove = (e) => { const b = cv.getBoundingClientRect(); px = e.clientX - b.left; py = e.clientY - b.top; };
-  const onLeave = () => { px = py = -9999; };
+  const onMove = (e) => {
+    if (document.hidden || !document.hasFocus()) return;
+    const b = cv.getBoundingClientRect(); px = e.clientX - b.left; py = e.clientY - b.top;
+  };
+  const onLeave = () => {
+    px = py = -9999;
+    mass = hole = 0;
+    seq = null;
+    if (restoreContent) { restoreContent(); restoreContent = null; }
+    // Clear the swallowed stars and their momentum as well as the cursor itself.
+    P.forEach(p => {
+      p.gone = false; p.x = p.u * W; p.y = p.v * V;
+      p.vx = p.vy = p.h = 0; p.al = p.sb; p.r = p.sr;
+      delete p.pfy;
+    });
+    ctx.clearRect(0, 0, W, V);
+  };
+  const onVisibility = () => { if (document.hidden) onLeave(); };
   const onDown = (e) => {
     const b = cv.getBoundingClientRect(), bx = e.clientX - b.left, by = e.clientY - b.top;
     P.forEach(p => { const dx = p.x - bx, dy = p.y - by, d = Math.hypot(dx, dy); if (d < 240 && d > 0) { const f = (240 - d) / 240 * 10; p.vx += dx / d * f; p.vy += dy / d * f; p.h = 1; } });
   };
   root.addEventListener('pointermove', onMove); root.addEventListener('pointerleave', onLeave); root.addEventListener('pointerdown', onDown);
-  self.off = () => { root.removeEventListener('pointermove', onMove); root.removeEventListener('pointerleave', onLeave); root.removeEventListener('pointerdown', onDown); };
+  document.documentElement.addEventListener('pointerleave', onLeave);
+  window.addEventListener('blur', onLeave);
+  document.addEventListener('visibilitychange', onVisibility);
+  self.off = () => {
+    root.removeEventListener('pointermove', onMove); root.removeEventListener('pointerleave', onLeave); root.removeEventListener('pointerdown', onDown);
+    document.documentElement.removeEventListener('pointerleave', onLeave);
+    window.removeEventListener('blur', onLeave);
+    document.removeEventListener('visibilitychange', onVisibility);
+    onLeave();
+  };
   const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const ease = (t) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
   const gc = document.createElement('canvas'); const g = gc.getContext('2d');
@@ -179,9 +206,23 @@
     let eaten = 0;
     // the cursor starts as a light pull and grows into a small black hole as it swallows stars
     const pin = px > -999;
-    if (pin && !seq && !reduce) { mass = Math.min(FULL, mass + 0.04); lastIn = now; }
+    if (pin && !seq && !reduce) mass = Math.min(FULL, mass + 0.04 * GROWTH_RATE);
     if (!seq && mass >= FULL) {
       const hx = px, hy = py; seq = { s: 'devour', t: now, x: hx, y: hy, r0: 12 + 26 * Math.min(1, (mass - SMALL) / (FULL - SMALL)) };
+      const content = [self.el.Header, self.el.Main].filter(Boolean).map(n => ({
+        node: n, styles: ['transition', 'transform', 'transformOrigin', 'opacity', 'filter'].map(key => [key, n.style[key]]),
+      }));
+      const overflow = document.documentElement.style.overflow;
+      restoreContent = () => {
+        content.forEach(({ node, styles }) => {
+          node.style.transition = 'none';
+          styles.forEach(([key, value]) => { if (key !== 'transition') node.style[key] = value; });
+          // Flush restoration without playing the interrupted swallow transition.
+          void node.offsetWidth;
+          node.style.transition = styles[0][1];
+        });
+        document.documentElement.style.overflow = overflow;
+      };
       swallowContent(hx, hy, false); document.documentElement.style.overflow = 'hidden';
     }
     if (seq) {
@@ -192,7 +233,10 @@
         seq = Object.assign(seq, { s: 'boom', t: now });
         P.forEach(p => { const a = Math.random() * Math.PI * 2, v = 3 + Math.pow(Math.random(), 0.6) * 26; p.gone = false; p.x = seq.x; p.y = seq.y; p.vx = Math.cos(a) * v; p.vy = Math.sin(a) * v; p.al = p.sb; p.r = p.sr * 1.4; p.h = 1; });
         swallowContent(seq.x, seq.y, true); mass = 0; recruit();
-      } else if (seq.s === 'boom' && se > 2600) { seq = null; document.documentElement.style.overflow = ''; }
+      } else if (seq.s === 'boom' && se > 2600) {
+        seq = null;
+        if (restoreContent) { restoreContent(); restoreContent = null; }
+      }
     }
     const big = Math.max(0, Math.min(1, (mass - SMALL) / (FULL - SMALL)));
     const gm = Math.min(1, mass / SMALL), reach = 110 + 80 * gm + 120 * big, grip = 0.18 + 0.82 * gm + 0.6 * big, eat = 4 + 8 * gm + 16 * big;
@@ -299,7 +343,7 @@
         ctx.strokeStyle = 'rgba(255,236,210,' + (0.7 * (1 - f)) + ')'; ctx.lineWidth = 3 * (1 - f) + 0.5; ctx.beginPath(); ctx.arc(hX, hY, fr * 0.7, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
       }
     } else if (pin && !reduce) {
-      mass = Math.min(FULL, mass + eaten);
+      mass = Math.min(FULL, mass + eaten * GROWTH_RATE);
       hole += (1 - hole) * 0.08;
       const hr = 2 + 10 * gm, rc = (RED[0] | 0) + ',' + (RED[1] | 0) + ',' + (RED[2] | 0);
       const halo = ctx.createRadialGradient(px, py, hr * 0.6, px, py, 14 + hr * 3.5);
