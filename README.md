@@ -35,4 +35,3 @@ If you add this to an existing framework project (Vite, Next.js, Astro…), put 
 - Text, links and experience: `index.html`.
 - Colours: the variables at the top of `styles.css`. The animation's accent colours are the `ACCENTS` list in `starfield.js`.
 - Black hole: `FULL` in `starfield.js` sets how much mass triggers the page-swallowing sequence (higher = takes longer).
-- The LinkedIn links currently point to linkedin.com — swap in your profile URL.
