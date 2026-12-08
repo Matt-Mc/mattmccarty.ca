@@ -146,6 +146,8 @@
     const b = cv.getBoundingClientRect(); px = e.clientX - b.left; py = e.clientY - b.top;
   };
   const onLeave = () => {
+    // Touch moves on an inactive field need no reset or particle traversal.
+    if (px === -9999 && py === -9999 && mass === 0 && hole === 0 && !seq && !restoreContent) return;
     px = py = -9999;
     mass = hole = 0;
     seq = null;
