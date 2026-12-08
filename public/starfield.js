@@ -17,7 +17,10 @@
   };
   async function start() {
   const cv = self.el.Canvas; if (!cv) return;
-  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  const holeInput = window.matchMedia('(hover: hover) and (pointer: fine)');
+  let lightweight = !holeInput.matches, dpr = 0;
+  let pausedAt = document.hidden ? performance.now() : null, pausedTime = 0;
+  const animationNow = () => (pausedAt === null ? performance.now() : pausedAt) - pausedTime;
   const ctx = cv.getContext('2d');
   const WHITE = [236, 236, 242], BLUE = [140, 170, 255], HL = [255, 214, 170];
   const ACCENTS = [[255, 70, 40], [255, 60, 130], [255, 120, 30], [200, 70, 255], [255, 40, 70], [255, 95, 160]];
@@ -72,15 +75,17 @@
     { el: 'Exp', at: 'gap', pat: 'band', pad: 200 }, { el: 'Exp', at: 'right', pat: 'quasar', pad: 200 },
     { el: 'Contact', at: 'left', pat: 'cluster', pad: 200 }, { el: 'Footer', at: 'gapBefore', pat: 'band', pad: 0 },
   ].map(a => Object.assign(a, { on: false, t0: 0, x: 0, y: 0, R: 0 }));
-  const N = window.innerWidth < 700 ? 800 : 1700, JOIN = 0.55;
+  const MAX_STARS = 1700, MOBILE_STARS = 420, JOIN = 0.55;
+  let N = lightweight ? MOBILE_STARS : window.innerWidth < 700 ? 800 : MAX_STARS;
   const P = [];
-  for (let i = 0; i < N; i++) {
+  // Keep a stable pool so resizing or changing input devices never regenerates stars.
+  for (let i = 0; i < MAX_STARS; i++) {
     const q = Math.random();
     P.push({ x: 0, y: 0, vx: 0, vy: 0, r: 0, al: 0, u: Math.random(), v: Math.random(), arm: i % 2, band: i % 3,
       sr: 0.5 + Math.pow(Math.random(), 3) * 2.1, sb: 0.35 + Math.random() * 0.65, tw: 0.5 + Math.random() * 2,
       slot: i % 6, sj: Math.random() < 0.7, sc: q < 0.7 ? WHITE : q < 0.9 ? RED : BLUE, acc: q >= 0.7 && q < 0.9, col: [236, 236, 242], join: false, mini: i < 420, dl: Math.random(), h: 0, seed: Math.random() * 1000, placed: false });
   }
-  let step = 0, t0 = performance.now(), zone = 'hero', hole = 0, mass = 0, seq = null;
+  let step = 0, t0 = animationNow(), zone = 'hero', hole = 0, mass = 0, seq = null;
   const FULL = 600, SMALL = 120;
   const GROWTH_RATE = 0.5;
   let restoreContent = null;
@@ -134,10 +139,9 @@
     ctx.beginPath(); ctx.rect(x - r * 6, y, r * 12, r * 2); ctx.clip(); band(disk * 0.9);
     ctx.restore();
   };
-  const recruit = (shift) => { P.forEach(p => { p.join = Math.random() < JOIN; p.dl = Math.random(); }); t0 = performance.now(); if (shift) { accI = (accI + 1) % ACCENTS.length; ACC_T.splice(0, 3, ...ACCENTS[accI]); } };
+  const recruit = (shift) => { P.forEach(p => { p.join = Math.random() < JOIN; p.dl = Math.random(); }); t0 = animationNow(); if (shift) { accI = (accI + 1) % ACCENTS.length; ACC_T.splice(0, 3, ...ACCENTS[accI]); } };
   const root = self.el.Root || cv.parentElement;
   // Only a hovering mouse on a fine-pointer device can activate the black hole.
-  const holeInput = window.matchMedia('(hover: hover) and (pointer: fine)');
   const acceptsHoleInput = (e) => holeInput.matches && e.pointerType === 'mouse';
   let px = -9999, py = -9999, W = 0, V = 0;
   const onMove = (e) => {
@@ -155,7 +159,16 @@
     // Reveal swallowed stars in place; preserve the field's motion and pattern phase.
     P.forEach(p => { if (p.gone) p.gone = false; });
   };
-  const onVisibility = () => { if (document.hidden) onLeave(); };
+  const onVisibility = () => {
+    if (document.hidden) {
+      onLeave();
+      if (pausedAt === null) pausedAt = performance.now();
+      cancelAnimationFrame(self.raf); self.raf = null;
+    } else if (pausedAt !== null) {
+      pausedTime += performance.now() - pausedAt; pausedAt = null;
+      if (!self.dead) self.raf = requestAnimationFrame(frame);
+    }
+  };
   const onInputChange = () => { if (!holeInput.matches) onLeave(); };
   const onDown = (e) => {
     if (!acceptsHoleInput(e)) { onLeave(); return; }
@@ -168,6 +181,7 @@
   document.addEventListener('visibilitychange', onVisibility);
   holeInput.addEventListener('change', onInputChange);
   self.off = () => {
+    self.dead = true; cancelAnimationFrame(self.raf); self.raf = null;
     root.removeEventListener('pointermove', onMove); root.removeEventListener('pointerleave', onLeave); root.removeEventListener('pointerdown', onDown);
     document.documentElement.removeEventListener('pointerleave', onLeave);
     window.removeEventListener('blur', onLeave);
@@ -179,15 +193,23 @@
   const ease = (t) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
   const gc = document.createElement('canvas'); const g = gc.getContext('2d');
   const frame = (now) => {
-    if (self.dead) return;
+    self.raf = null;
+    if (self.dead || document.hidden) return;
+    // Freeze animation time while hidden, rather than restarting or skipping a pattern.
+    now -= pausedTime;
+    lightweight = !holeInput.matches;
+    N = lightweight ? MOBILE_STARS : window.innerWidth < 700 ? 800 : MAX_STARS;
+    const nextDpr = Math.min(window.devicePixelRatio || 1, lightweight ? 1 : 1.5);
     const sy = window.scrollY || 0, vh = window.innerHeight || 900;
     const heroH = self.el.Header ? self.el.Header.offsetHeight : 900;
     const w = root.clientWidth, v = vh > 1400 ? heroH : vh;
-    if (w !== W || v !== V) {
-      W = w; V = v; cv.width = W * dpr; cv.height = V * dpr; cv.style.height = V + 'px';
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); gc.width = Math.ceil(W / 3); gc.height = Math.ceil(V / 3);
+    if (w !== W || v !== V || nextDpr !== dpr) {
+      W = w; V = v; dpr = nextDpr; cv.width = W * dpr; cv.height = V * dpr; cv.style.height = V + 'px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       P.forEach(p => { if (!p.placed) { p.x = p.u * W; p.y = p.v * V; p.placed = true; } });
     }
+    const glowW = lightweight ? 0 : Math.ceil(W / 3), glowH = lightweight ? 0 : Math.ceil(V / 3);
+    if (gc.width !== glowW || gc.height !== glowH) { gc.width = glowW; gc.height = glowH; }
     cv.style.top = sy + 'px';
     const t = Math.min(1, Math.max(0, sy / (heroH * 0.7))), k = ease(t);
     const heroMode = sy < heroH * 0.5;
@@ -321,13 +343,16 @@
       node.style.webkitBackgroundClip = 'text'; node.style.backgroundClip = 'text'; node.style.color = 'transparent';
     };
     if ((heroMode || sy < heroH) && !seq) { tint(self.el.Title); tint(self.el.Tag); }
-    g.clearRect(0, 0, gc.width, gc.height); g.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < N; i++) {
-      const p = P[i]; if (p.gone || p.al < 0.05 || p.r < 0.3) continue;
-      g.fillStyle = 'rgba(' + (p.col[0] | 0) + ',' + (p.col[1] | 0) + ',' + (p.col[2] | 0) + ',' + (0.12 * p.al) + ')';
-      g.beginPath(); g.arc(p.x / 3, p.y / 3, (p.r * 2.2 + 2) / 3, 0, Math.PI * 2); g.fill();
+    // Mobile keeps sharp stars and nebulae, omitting the extra per-star glow and full-canvas blur.
+    if (!lightweight) {
+      g.clearRect(0, 0, gc.width, gc.height); g.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < N; i++) {
+        const p = P[i]; if (p.gone || p.al < 0.05 || p.r < 0.3) continue;
+        g.fillStyle = 'rgba(' + (p.col[0] | 0) + ',' + (p.col[1] | 0) + ',' + (p.col[2] | 0) + ',' + (0.12 * p.al) + ')';
+        g.beginPath(); g.arc(p.x / 3, p.y / 3, (p.r * 2.2 + 2) / 3, 0, Math.PI * 2); g.fill();
+      }
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.filter = 'blur(6px)'; ctx.drawImage(gc, 0, 0, W, V); ctx.restore();
     }
-    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.filter = 'blur(6px)'; ctx.drawImage(gc, 0, 0, W, V); ctx.restore();
     for (let i = 0; i < N; i++) {
       const p = P[i]; if (p.gone || p.r < 0.3 || p.al < 0.02) continue;
       const tw = 0.7 + 0.3 * Math.sin(now * 0.002 * p.tw + p.seed);
@@ -362,7 +387,7 @@
     } else hole = 0;
     self.raf = requestAnimationFrame(frame);
   };
-  self.raf = requestAnimationFrame(frame);
+  if (!document.hidden) self.raf = requestAnimationFrame(frame);
 
   }
   start();
